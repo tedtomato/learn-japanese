@@ -1,6 +1,7 @@
 // The French course content, in the same shapes as the Japanese course (see ../pack.js).
 // A Latin-alphabet language: no kana, characters, radicals or stroke data.
 export { SECTIONS_DATA, DIALOGUES } from './units.js';
+export { TALKS } from './talks.js';
 export { FACTS, PHRASES } from './extras.js';
 export { FACT_QUIZ } from './fact-quiz.js';
 export { GRAMMAR, GLOSSARY, CONJUGATIONS } from './grammar.js';

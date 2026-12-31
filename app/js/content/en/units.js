@@ -919,7 +919,7 @@ export const DIALOGUES = {
     ],
   },
   'd-shop2': {
-    title: 'Le pull',
+    title: 'La cabine d\'essayage',
     cast: ['woman2', 'woman'],
     lines: [
       { who: 0, jp: 'Can I try this jumper on?', en: 'Je peux essayer ce pull ?' },

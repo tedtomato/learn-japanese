@@ -21,7 +21,7 @@ the top switches at any time. Every course keeps its own progress, streak and ge
 | 🇬🇧 **English for French speakers** | same units as French, for the UK; meanings, notes, grammar and the whole interface in French | 265 words, 119 sentences |
 
 Every course also has 14–19 grammar cards, 10 verbs with full conjugation tables, 11–18 real-life
-missions (one per unit), 13–14 pattern drills, 22–32 dialogues, a phrasebook, 100–200 fun facts with
+missions (one per unit), 13–14 pattern drills, 44–64 dialogues, a phrasebook, 100–200 fun facts with
 their quiz, and 20 pronunciation tips.
 
 ## What's inside
@@ -42,6 +42,8 @@ their quiz, and 20 pronunciation tips.
   listening, say it out loud (speech recognition), 15-second grammar cards and two-person dialogues with
   comprehension questions. From the second level on, at least 40% of a lesson asks you to *produce* the
   language rather than recognise it, and question difficulty follows how well you know each word.
+- **Unit workout**: from the third time you play a lesson, it becomes a fresh mix of the whole unit, with
+  a few older words and a conversation, instead of the same few words again.
 - **Games**: missions (role-plays with one of the cast, graded with stars), pattern drills (one sentence,
   many words), the fun-facts quiz, the sign spotter (Japanese and Chinese) and the tone trainer (Chinese).
   Hands-free **listening mode** for walks.
@@ -130,7 +132,8 @@ tests/                                      node:test unit tests
 docs/                                       roadmap, design system, request tracker, content style guide per language
 ```
 
-Each course is a content pack: `units.js` (words, sentences, dialogues), `grammar.js` (grammar cards,
+Each course is a content pack: `units.js` (words, sentences, first dialogues),
+`talks.js` (more dialogues as plain text; `ja-talks.js` for Japanese), `grammar.js` (grammar cards,
 glossary, conjugations), `extras.js` (facts, phrases), `fact-quiz.js`, `missions.js`, `patterns.js`,
 `pronunciation.js`, plus `kanji.js` / `hanzi.js`, `signs.js`, `mnemonics.js` and `strokes.js` for the
 character-based courses. French, Spanish and English words are written `[word, meaning, art]` and their

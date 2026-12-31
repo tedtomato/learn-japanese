@@ -3,6 +3,12 @@
 Every request, and whether it is in the app. ✅ done · 🚧 in progress / next chunk · ⏳ planned · ❌ not doing (reason given).
 Releases are listed in the in-app change log (Profile → App version).
 
+## Batch 21 — 31 Dec 2026
+| Request | Status | Release |
+|---|---|---|
+| More conversations per unit | ✅ two more in each of the 66 units (132), format in `content/talks.js` | 1.2 |
+| Mixed unit workout instead of the later replays | ✅ from the third play of a lesson; replays 10 minutes apart share 10–30% of their words | 1.2 |
+
 ## Batch 20 — 31 Dec 2026
 | Request | Status | Release |
 |---|---|---|

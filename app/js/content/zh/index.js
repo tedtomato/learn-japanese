@@ -1,6 +1,7 @@
 // The Chinese (Mandarin) course content, in the same shapes as the Japanese course (see ../pack.js).
 // Chinese has no kana: no "Read it" lessons, kana charts or kana words.
 export { SECTIONS_DATA, DIALOGUES } from './units.js';
+export { TALKS } from './talks.js';
 export { KANJI, RADICALS, KANJI_LESSONS } from './hanzi.js';
 export { FACTS, PHRASES, KANJI as PEEK_KANJI } from './extras.js';
 export { FACT_QUIZ } from './fact-quiz.js';

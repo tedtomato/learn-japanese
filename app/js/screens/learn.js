@@ -1,6 +1,6 @@
 // The learning path: sections → unit banners → winding track of lesson nodes.
 import { L } from '../lang.js';
-import { SECTIONS, ITEMS, MAX_LEVEL, NODE_BY_ID, NODES } from '../course.js';
+import { SECTIONS, ITEMS, MAX_LEVEL, NODE_BY_ID, NODES, isWorkout } from '../course.js';
 import { jpItem, speechOf } from '../lesson/text.js';
 import { queueMoment, playMoments, sayLine } from '../moments.js';
 import { giftSvg, cloverSvg, cupSvg } from '../rewardicons.js';
@@ -194,7 +194,7 @@ function nodePopover(nodeEl, node, st) {
     ? (level ? 'Trophy earned — review the whole unit again' : 'Review everything in this unit to earn the trophy')
     : st === 'stale'
       ? 'Some of this is fading. A quick refresh will lock it in.'
-      : level >= MAX_LEVEL ? 'Legendary! Keep it fresh with a replay.' : level ? '' : 'New lesson') || t('Level {a} of {b}', { a: level, b: MAX_LEVEL });
+      : level >= MAX_LEVEL ? 'Legendary! Keep it fresh with a replay.' : isWorkout(node, level) ? 'Unit workout: a mix of everything in this unit' : level ? '' : 'New lesson') || t('Level {a} of {b}', { a: level, b: MAX_LEVEL });
   const label = t(level ? (level >= MAX_LEVEL && !isReview ? 'Replay +10 XP' : 'Practice +10 XP') : 'Start +10 XP');
   // Before a new lesson, a nudge when many words are fading: a short review first keeps them.
   const due = dueItemIds(app.state, app.now()).filter((id) => app.state.items[id].seen > 0).length;

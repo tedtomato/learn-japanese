@@ -1,5 +1,6 @@
 // The Japanese course content, gathered in one place (see pack.js).
 export { SECTIONS_DATA, DIALOGUES } from './units.js';
+export { TALKS } from './ja-talks.js';
 export { KANJI, RADICALS, KANJI_LESSONS } from './kanji.js';
 export { FACTS, PHRASES, KANJI as PEEK_KANJI } from './extras.js';
 export { FACT_QUIZ } from './fact-quiz.js';

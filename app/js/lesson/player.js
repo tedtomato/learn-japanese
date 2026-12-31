@@ -4,7 +4,7 @@
 // "Let's correct the exercises you missed" round.
 import { L, withRoman, joinChunks } from '../lang.js';
 import { glossKey, sameTiles } from '../normalise.js';
-import { ITEMS, NODE_BY_ID, MAX_LEVEL } from '../course.js';
+import { ITEMS, NODE_BY_ID, MAX_LEVEL, isWorkout } from '../course.js';
 import { app, modal, announce, doubleXpPill } from '../app.js';
 import { lessonKeyIgnored, shortcutsEnabled, listeningMode } from '../a11y.js';
 import { html, mount, raw, esc, $, $$, fitText } from '../dom.js';
@@ -163,7 +163,7 @@ function renderShell(root, s) {
         : html`<span class="pill pill-blue">${t('Practice')}</span>`}
     </header>
     <div class="timer ${timed ? '' : 'off'}" role="timer" aria-live="off"><span class="timer-n"></span><div class="timer-bar" aria-hidden="true"><i></i></div><button class="link timer-off" hidden>${t('Turn off timer')}</button></div>
-    ${s.node ? html`<div class="lesson-meta"><b>${t('Section {n} – Unit {m}', { n: s.node.sectionIndex + 1, m: s.node.unitIndex + 1 })}</b> · ${s.node.title}${s.node.kind === 'lesson' ? ` · ${t('Level {n}', { n: Math.min(level + 1, MAX_LEVEL) })}` : ''}</div>` : ''}
+    ${s.node ? html`<div class="lesson-meta"><b>${t('Section {n} – Unit {m}', { n: s.node.sectionIndex + 1, m: s.node.unitIndex + 1 })}</b> · ${isWorkout(s.node, level) ? t('Unit workout') : s.node.title}${s.node.kind === 'lesson' ? ` · ${t('Level {n}', { n: Math.min(level + 1, MAX_LEVEL) })}` : ''}</div>` : ''}
     <main class="lesson-body"></main>
     <footer class="lesson-foot"></footer>
     <div class="explain-sheet" role="dialog" aria-modal="true" aria-label="${t('Explain my answer')}" hidden></div>

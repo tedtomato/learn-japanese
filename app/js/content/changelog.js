@@ -1,6 +1,12 @@
 // What changed in each release — shown when tapping the app version in Profile.
 // Newest first. Keep entries short: they are read on a phone.
 export const CHANGELOG = [
+  { version: '1.2', date: '31 Dec 2026', changes: [
+    '132 new conversations: two more for every unit in all five courses',
+    'New: Unit workout. From the third time you play a lesson, it becomes a fresh mix of the whole unit instead of the same few words',
+    'Story time picks two of the unit\'s conversations, so replaying it brings different ones',
+    'Lessons rotate their kinds of task more evenly, so one kind no longer takes over',
+  ] },
   { version: '1.1.2', date: '31 Dec 2026', changes: [
     'Less repetition: a lesson no longer asks the same question about the same word twice, words are spread further apart, and short lessons are filled with older words instead',
     'Conversations rest for three days before they come back, and ones from earlier units take turns',

@@ -1,5 +1,5 @@
 // Turns a path node (or a practice request) into a list of exercises.
-import { FAMILIAR_IDS, ITEMS, NODES } from '../course.js';
+import { FAMILIAR_IDS, ITEMS, NODES, isWorkout } from '../course.js';
 import { byUrgency, strength, isRecent } from '../srs.js';
 import { L, LANG } from '../lang.js';
 import { romajiMatch, latinKey } from '../normalise.js';
@@ -134,7 +134,14 @@ function questionType(item, difficulty, ctx) {
   const fresh = (kinds) => kinds.filter((k) => !wasAsked(item, k, ctx));
   const others = [...types.easy, ...types.hard].filter((k) => allowed(k, item, ctx) && !(difficulty === 'easy' && PRODUCTION_KINDS.has(kindKey(k))));
   const choices = [fresh(ok), fresh(others), ok].find((l) => l.length);
-  return choices ? pick(choices, ctx.rng) : types.easy[0];
+  return choices ? pickKind(choices, ctx) : types.easy[0];
+}
+
+// The kind of task the session has had least so far, so it does not turn into six dictations in a row.
+function pickKind(kinds, ctx) {
+  const count = (k) => ctx.kinds?.get(kindKey(k)) || 0;
+  const least = Math.min(...kinds.map(count));
+  return pick(kinds.filter((k) => count(k) === least), ctx.rng);
 }
 
 // The kinds of question already built for each item in this session.
@@ -142,6 +149,7 @@ const kindKey = (kind) => (kind === 'recall-word' ? 'recall' : kind);
 const wasAsked = (item, kind, ctx) => !!ctx.asked?.get(item.id)?.has(kindKey(kind));
 function noteAsked(item, kind, ctx) {
   if (!ctx.asked) return;
+  ctx.kinds.set(kindKey(kind), (ctx.kinds.get(kindKey(kind)) || 0) + 1);
   if (!ctx.asked.has(item.id)) ctx.asked.set(item.id, new Set());
   ctx.asked.get(item.id).add(kindKey(kind));
 }
@@ -510,7 +518,7 @@ export function context({ state, sessionIds, level, rng, canListen = true, canSp
   const chars = knownChars(state, readMode ? sessionIds : []);
   const always = state.settings?.romaji === 'always';
   return {
-    rng, level, canListen, canSpeak, advanced, sessionIds, knownIds, chars, now, records: state.items, asked: new Map(),
+    rng, level, canListen, canSpeak, advanced, sessionIds, knownIds, chars, now, records: state.items, asked: new Map(), kinds: new Map(),
     // Answered before (an item only introduced in this session does not count): typed tasks need it.
     known: (id) => !isNew(state, id),
     // Kana the learner has met, for tasks written in kana that are not tied to one word.
@@ -533,9 +541,9 @@ export function context({ state, sessionIds, level, rng, canListen = true, canSp
 }
 
 // Kanji only spotted in a "Did you know" card (peeks) are never taught on the path, so they stay in Practice.
-// fill: the learner asked to practise, so recently answered items (longest ago first) make up the numbers.
-function pickReview(state, exclude, count, rng, now, { peeks = false, fill = false } = {}) {
-  const learned = Object.keys(state.items).filter((id) => ITEMS.has(id) && !exclude.includes(id) && ITEMS.get(id).type !== 'dialogue'
+// pool: choose from these items only. fill: the learner asked to practise, so recently answered items (longest ago first) make up the numbers.
+function pickReview(state, exclude, count, rng, now, { peeks = false, fill = false, pool = null } = {}) {
+  const learned = Object.keys(state.items).filter((id) => ITEMS.has(id) && (!pool || pool.has(id)) && !exclude.includes(id) && ITEMS.get(id).type !== 'dialogue'
     && (peeks || !ITEMS.get(id).peek));
   // Something answered in the last few hours and not due yet is left alone: fewer reviews beat asking
   // the previous lesson's words again right away.
@@ -579,7 +587,7 @@ function productionFor(item, ctx, repeat) {
   const ok = options.filter((o) => allowed(o, item, ctx) && !(o === 'dictation' && !ctx.canListen));
   const fresh = ok.filter((o) => !wasAsked(item, o, ctx));
   const from = fresh.length || !repeat ? fresh : ok;
-  return from.length ? buildExercise(item, pick(from, ctx.rng), ctx) : null;
+  return from.length ? buildExercise(item, pickKind(from, ctx), ctx) : null;
 }
 
 // Japanese: once the characters of a word are well known, one task per lesson asks the learner to read it
@@ -616,6 +624,8 @@ export function generateLesson(node, state, opts = {}) {
   const { rng = makeRng(), now = Date.now() } = opts;
   let level = opts.level || 0;
   if (node.kind === 'story') return generateStory(node, state, opts);
+  const workout = isWorkout(node, level) && generateWorkout(node, state, opts);
+  if (workout) return workout;
   const isReview = node.kind === 'review';
   if (isReview) level = Math.max(level, 1);
   const readMode = node.kind === 'read';
@@ -718,7 +728,42 @@ export function generateLesson(node, state, opts = {}) {
   return { exercises: [...head, ...body], itemIds: ctx.sessionIds };
 }
 
-// Story node: listen to each conversation and answer a question about it.
+// Unit workout: what a lesson becomes from its third play on. Three of its own words, the rest from everything
+// played in the unit (what needs it most first) and two older ones, each asked once before any comes twice.
+const WORKOUT_ITEMS = 10;
+const WORKOUT_TASKS = 12;
+function generateWorkout(node, state, opts) {
+  const { rng = makeRng(), now = Date.now(), level } = opts;
+  const lastSeen = (id) => state.items[id]?.last || 0;
+  const mine = shuffle(node.items.filter((id) => !isNew(state, id)), rng).sort((a, b) => lastSeen(a) - lastSeen(b));
+  const own = mine.slice(0, 3);
+  const played = node.unit.nodes.filter((n) => state.nodes[n.id]?.level > 0 && ['lesson', 'read', 'kanji'].includes(n.kind));
+  const pool = new Set(played.flatMap((n) => [...n.items, ...(n.readWords || [])]));
+  const older = pickReview(state, [...pool, ...node.items], 2, rng, now);
+  const unit = pickReview(state, node.items, WORKOUT_ITEMS - own.length - older.length, rng, now, { fill: true, pool });
+  // A unit that has just begun has little else to mix in: more of the lesson's own words then.
+  const ids = [...own, ...unit, ...older];
+  ids.push(...mine.slice(3, 3 + Math.max(0, WORKOUT_ITEMS - ids.length)));
+  if (ids.length < 6) return null; // not enough met yet: the lesson itself
+  const ctx = context({ state, sessionIds: ids, level, rng, now, canListen: opts.canListen !== false, canSpeak: !!opts.canSpeak, advanced: true });
+  const list = [];
+  for (let n = 0; n < Math.max(ids.length, WORKOUT_TASKS - 1); n++) {
+    const item = ITEMS.get(ids[n % ids.length]);
+    list.push(buildExercise(item, questionType(item, 'any', ctx), ctx));
+  }
+  list.push(...recallExercises(ids, state, 1, rng, ctx));
+  if (LANG === 'ja') ensureReading(list, ctx, state);
+  raiseProduction(list, ctx);
+  const exercises = spread(list, rng);
+  const match = matchExercise(shuffle(ids, rng), ctx);
+  if (match) exercises.splice(Math.floor(exercises.length * 0.6), 0, match);
+  const dialogue = ctx.canListen ? lessonDialogue(node, state, rng, now) : null;
+  if (dialogue) exercises.splice(Math.floor(exercises.length * 0.8), 0, dialogueExercise(dialogue, ctx));
+  return { exercises, itemIds: ids };
+}
+
+// Story node: two of the unit's conversations (heard longest ago first), with questions about each.
+export const STORY_TALKS = 2;
 function generateStory(node, state, { rng = makeRng() } = {}) {
   const ctx = { rng };
   // Two different questions per conversation when it has them: the second after the first is answered.
@@ -726,7 +771,9 @@ function generateStory(node, state, { rng = makeRng() } = {}) {
     const qs = ITEMS.get(id).questions;
     return qs?.length > 1 ? shuffle(qs, rng).slice(0, 2).map((q) => dialogueExercise(id, ctx, q)) : [dialogueExercise(id, ctx)];
   };
-  return { exercises: node.items.flatMap(ask), itemIds: [] };
+  const heard = state.heard || {};
+  const talks = shuffle(node.items, rng).sort((a, b) => (heard[a] || 0) - (heard[b] || 0)).slice(0, STORY_TALKS);
+  return { exercises: talks.flatMap(ask), itemIds: [] };
 }
 
 // Kanji-only practice: the learner's kanji, kanji words, radicals and spotted kanji (one per character),

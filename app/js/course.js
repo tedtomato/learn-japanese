@@ -10,6 +10,9 @@ import { KANA, KANA_WORDS, SECTIONS_DATA, DIALOGUES, KANJI, RADICALS, KANJI_LESS
 
 export const ITEMS = new Map();
 export const MAX_LEVEL = 5;
+// From this level on (the third time), replaying a lesson is a unit workout: a mix of the whole unit.
+export const WORKOUT_FROM = 2;
+export const isWorkout = (node, level) => node?.kind === 'lesson' && level >= WORKOUT_FROM;
 const UNIT_COLORS = ['green', 'blue', 'purple', 'orange', 'red'];
 const READ_PER_UNIT = 4; // new kana per unit (one "Read it" lesson), from the second unit on
 const READ_PER_LESSON = 4;

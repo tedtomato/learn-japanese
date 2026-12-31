@@ -254,6 +254,8 @@ const FRENCH = {
   'Review everything in this unit to earn the trophy': 'Révise tout dans cette unité pour gagner le trophée',
   'Some of this is fading. A quick refresh will lock it in.': 'Une partie s’efface. Un petit rappel la fixera.',
   'Legendary! Keep it fresh with a replay.': 'Légendaire ! Garde-le frais en le rejouant.',
+  'Unit workout': 'Entraînement de l’unité',
+  'Unit workout: a mix of everything in this unit': 'Entraînement : un mélange de toute l’unité',
   'New lesson': 'Nouvelle leçon',
   'Replay +10 XP': 'Rejouer +10 XP',
   'Practice +10 XP': 'S’entraîner +10 XP',

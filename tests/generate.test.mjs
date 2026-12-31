@@ -386,7 +386,7 @@ test('dialogues with several questions ask different ones; story nodes ask two',
   assert.ok(asked.size >= 2, 'a random question each time');
   const story = NODES.find((n) => n.kind === 'story' && n.items.some((id) => ITEMS.get(id).questions?.length >= 2));
   const { exercises } = generateLesson(story, defaultState(T0), { rng: makeRng(3), now: T0 });
-  const first = story.items.find((id) => ITEMS.get(id).questions?.length >= 2);
+  const first = exercises.find((e) => ITEMS.get(e.itemId).questions?.length >= 2)?.itemId;
   const mine = exercises.filter((e) => e.itemId === first);
   assert.equal(mine.length, 2);
   assert.notEqual(mine[0].instruction, mine[1].instruction);
@@ -495,4 +495,42 @@ test('fun facts do not repeat while unread ones are left, and then the oldest co
   assert.equal(new Set(ids).size, n);
   assert.ok(ids.slice(0, Math.ceil(n / 2)).includes(nextTidbit(state, rng, ['fact'], theme).item.id));
   assert.equal(state.seen.fact.length, n);
+});
+
+test('the third play of a lesson on is a unit workout: a new mix of the unit each time', async () => {
+  const { completeSession } = await import('../app/js/progress.js');
+  const { WORKOUT_FROM } = await import('../app/js/course.js');
+  const state = defaultState(T0);
+  const unit = NODES[0].unit;
+  let now = T0;
+  const play = (node, level) => {
+    const session = generateLesson(node, state, { level, rng: makeRng(now % 9973), now });
+    const ids = session.exercises.flatMap((e) => e.itemIds || []);
+    completeSession(state, { node, mode: 'lesson', results: new Map(ids.map((id) => [id, { right: 1, wrong: 0 }])), mistakes: 0, now });
+    now += 600000;
+    return session;
+  };
+  for (const n of unit.nodes.filter((x) => x.kind !== 'chest')) play(n, 0);
+  const lesson = unit.nodes.find((n) => n.kind === 'lesson');
+  play(lesson, 1);
+  const first = play(lesson, WORKOUT_FROM);
+  const second = play(lesson, WORKOUT_FROM + 1);
+  for (const { exercises, itemIds } of [first, second]) {
+    exercises.forEach((e) => checkExercise(e, 'workout'));
+    assert.ok(exercises.length >= 11);
+    assert.ok(itemIds.filter((id) => lesson.items.includes(id)).length >= 2, 'some of the lesson\'s own words');
+    assert.ok(itemIds.filter((id) => !lesson.items.includes(id)).length >= 5, 'mostly the rest of the unit');
+  }
+  const again = second.itemIds.filter((id) => first.itemIds.includes(id)).length;
+  assert.ok(again <= second.itemIds.length / 2, `${again} of ${second.itemIds.length} came straight back`);
+});
+
+test('story time plays two conversations, the ones heard longest ago', () => {
+  const story = NODES.find((n) => n.kind === 'story' && n.items.length >= 4);
+  const state = defaultState(T0);
+  const talks = () => [...new Set(generateLesson(story, state, { rng: makeRng(2), now: T0 }).exercises.map((e) => e.itemId))];
+  const first = talks();
+  assert.equal(first.length, 2);
+  for (const id of first) state.heard[id] = T0;
+  assert.equal(talks().filter((id) => first.includes(id)).length, 0);
 });

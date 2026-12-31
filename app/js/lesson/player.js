@@ -1556,7 +1556,10 @@ function renderTypeSentence(root, s) {
   const input = $('.recall-input', root);
   const check = () => {
     if (s.checked || !input.value.trim()) return;
-    const match = romajiMatch(input.value, L.latin ? target : item.romaji);
+    // Two sentences can mean the same (where are the toilets / where's the loo): either is right.
+    const answers = [item, ...[...ITEMS.values()].filter((i) => i.type === 'sentence' && i.id !== item.id && i.en.toLowerCase() === item.en.toLowerCase())];
+    const matches = answers.map((i) => romajiMatch(input.value, L.latin ? joinChunks(i.jp) : i.romaji));
+    const match = matches.find((m) => m && m !== 'close') || matches.find(Boolean) || false;
     input.disabled = true;
     input.classList.add(match ? 'right' : 'wrong');
     if (match === 'close') input.classList.add('close');

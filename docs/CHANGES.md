@@ -3,6 +3,11 @@
 Every request, and whether it is in the app. ✅ done · 🚧 in progress / next chunk · ⏳ planned · ❌ not doing (reason given).
 Releases are listed in the in-app change log (Profile → App version).
 
+## Batch 20 — 31 Dec 2026
+| Request | Status | Release |
+|---|---|---|
+| Check for bugs; less repetitive | ✅ no identical question twice in a lesson (2.1 → 0.1 per lesson in Japanese), wider spacing, dialogues rest 3 days, unread facts first; fixed empty practice, か/カ both offered, sentences with two right answers | 1.1.2 |
+
 ## Batch 19 — 10 Nov 2026 (improvement list: content, speed, usability, look, stickiness)
 | Request | Status | Release |
 |---|---|---|

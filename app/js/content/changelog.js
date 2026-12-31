@@ -1,6 +1,14 @@
 // What changed in each release — shown when tapping the app version in Profile.
 // Newest first. Keep entries short: they are read on a phone.
 export const CHANGELOG = [
+  { version: '1.1.2', date: '31 Dec 2026', changes: [
+    'Less repetition: a lesson no longer asks the same question about the same word twice, words are spread further apart, and short lessons are filled with older words instead',
+    'Conversations rest for three days before they come back, and ones from earlier units take turns',
+    'Fun facts no longer repeat while there are unread ones left',
+    'Fixed: “Start practice” did nothing for a few hours after your first lessons',
+    'Japanese: listening questions no longer offer two characters with the same sound (か and カ)',
+    'Typing a sentence accepts any sentence of the course that means the same',
+  ] },
   { version: '1.1.1', date: '27 Nov 2026', changes: [
     'Fixed: finished units showed as a giant box on the learning path',
   ] },

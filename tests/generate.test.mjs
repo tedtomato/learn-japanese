@@ -364,9 +364,11 @@ test('difficulty follows strength: shaky items get easy tasks, solid ones hard a
     return generatePractice(state, { itemIds: ids, rng: makeRng(11), now: T0 + 1000, size: 12 }).exercises.filter((e) => ids.includes(e.itemId) && e.type === 'choice');
   };
   const shaky = make({ box: 1, seen: 6, right: 1, wrong: 5, last: T0, due: T0 + 1e9 });
-  assert.ok(shaky.length >= 3 && shaky.every((e) => EASY.includes(e.kind)), shaky.map((e) => e.kind).join());
+  // A word asked a third time gets the next choice kind instead of the same question again, never a harder one.
+  assert.ok(shaky.length >= 3 && shaky.every((e) => [...EASY, 'en2jp'].includes(e.kind)), shaky.map((e) => e.kind).join());
   const solid = make({ box: 4, seen: 8, right: 8, wrong: 0, last: T0, due: T0 + 1e9 });
-  assert.ok(solid.length >= 3 && solid.every((e) => e.kind !== 'jp2en'), solid.map((e) => e.kind).join());
+  // The easy question comes only once a word's harder ones are used up, so it is rare.
+  assert.ok(solid.length >= 3 && solid.filter((e) => e.kind === 'jp2en').length <= solid.length / 3, solid.map((e) => e.kind).join());
 });
 
 test('dialogues with several questions ask different ones; story nodes ask two', () => {
@@ -425,4 +427,72 @@ test('reviews skip words answered in the last few hours, and a unit\'s dialogues
   assert.equal(nextDialogue(ids, state, makeRng(1)), 'dl-b');
   completeSession(state, { mode: 'lesson', results: new Map(), mistakes: 0, now: now + 1, heard: ['dl-b'] });
   assert.equal(nextDialogue(ids, state, makeRng(1)), 'dl-a');
+});
+
+// ---- Not repetitive ----
+test('a lesson hardly ever asks the same question about the same word twice, or the same word twice running', async () => {
+  const { playThrough } = await import('./sim.mjs');
+  const { log } = playThrough({ levels: [0, 1, 2], kinds: ['lesson', 'review'] });
+  let asked = 0; let repeated = 0; let running = 0;
+  for (const { exercises } of log) {
+    const seen = new Set();
+    exercises.forEach((e, i) => {
+      if (['guess', 'intro', 'match', 'grammar', 'dialogue', 'cloze', 'trace'].includes(e.type)) return;
+      asked += 1;
+      const key = `${e.kind}|${e.itemId}`;
+      if (seen.has(key)) repeated += 1;
+      seen.add(key);
+      if (i && exercises[i - 1].itemId === e.itemId && exercises[i - 1].type !== 'intro') running += 1;
+    });
+  }
+  assert.ok(repeated / asked < 0.02, `${repeated} of ${asked} are repeats`);
+  assert.ok(running / asked < 0.02, `${running} of ${asked} follow the same word`);
+});
+
+test('questions about a sound never offer two characters that sound the same (か / カ)', () => {
+  const kana = [...ITEMS.values()].filter((i) => i.type === 'kana');
+  const state = defaultState(T0);
+  for (const k of kana) state.items[k.id] = { box: 2, seen: 3, right: 3, wrong: 0, last: T0 - 9e8, due: T0 - 1 };
+  let checked = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const { exercises } = generatePractice(state, { itemIds: kana.slice(seed, seed + 8).map((k) => k.id), rng: makeRng(seed), now: T0 });
+    for (const e of exercises.filter((x) => x.type === 'choice' && ['audio', 'romaji'].includes(x.prompt))) {
+      const sound = (id) => ITEMS.get(id).romaji.replace(/^wo$/, 'o');
+      assert.equal(e.options.filter((id) => sound(id) === sound(e.itemId)).length, 1, `${ITEMS.get(e.itemId).jp}: ${e.options}`);
+      checked += 1;
+    }
+  }
+  assert.ok(checked > 20);
+});
+
+test('practice always has something to ask, even minutes after the first lesson', async () => {
+  const { completeSession } = await import('../app/js/progress.js');
+  const state = defaultState(T0);
+  const node = NODES[0];
+  completeSession(state, { node, mode: 'lesson', results: new Map(node.items.map((id) => [id, { right: 2, wrong: 0 }])), mistakes: 0, now: T0 });
+  assert.ok(generatePractice(state, { rng: makeRng(1), now: T0 + 300000 }).exercises.length >= 5);
+});
+
+test('conversations rest three days, and older units take turns with the current one', async () => {
+  const { lessonDialogue, DIALOGUE_REST_MS } = await import('../app/js/lesson/generate.js');
+  const units = [...new Set(NODES.map((n) => n.unit))].filter((u) => u.dialogueIds?.length >= 2);
+  const node = units[1].nodes.find((n) => n.kind === 'lesson');
+  const state = defaultState(T0);
+  assert.ok(units[1].dialogueIds.includes(lessonDialogue(node, state, makeRng(1), T0)), 'the unit\'s own, unheard one first');
+  for (const id of [...units[0].dialogueIds, ...units[1].dialogueIds]) state.heard[id] = T0;
+  assert.equal(lessonDialogue(node, state, makeRng(1), T0 + 3600000), null, 'all heard just now: none');
+  state.heard[units[0].dialogueIds[0]] = T0 - DIALOGUE_REST_MS;
+  assert.equal(lessonDialogue(node, state, makeRng(1), T0 + 3600000), units[0].dialogueIds[0], 'the one from an earlier unit that has rested');
+});
+
+test('fun facts do not repeat while unread ones are left, and then the oldest come back first', async () => {
+  const { nextTidbit, KINDS } = await import('../app/js/tidbits.js');
+  const state = defaultState(T0);
+  const theme = { facts: NODES[0].unit.facts };
+  const rng = makeRng(5);
+  const n = KINDS.fact.list.length;
+  const ids = Array.from({ length: n }, () => nextTidbit(state, rng, ['fact'], theme).item.id);
+  assert.equal(new Set(ids).size, n);
+  assert.ok(ids.slice(0, Math.ceil(n / 2)).includes(nextTidbit(state, rng, ['fact'], theme).item.id));
+  assert.equal(state.seen.fact.length, n);
 });

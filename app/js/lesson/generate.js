@@ -1,5 +1,5 @@
 // Turns a path node (or a practice request) into a list of exercises.
-import { FAMILIAR_IDS, ITEMS } from '../course.js';
+import { FAMILIAR_IDS, ITEMS, NODES } from '../course.js';
 import { byUrgency, strength, isRecent } from '../srs.js';
 import { L, LANG } from '../lang.js';
 import { romajiMatch, latinKey } from '../normalise.js';
@@ -129,7 +129,21 @@ function questionType(item, difficulty, ctx) {
   difficulty = adapted(item, difficulty, ctx);
   const list = difficulty === 'any' ? [...types.easy, ...types.hard] : types[difficulty];
   const ok = list.filter((t) => allowed(t, item, ctx));
-  return ok.length ? pick(ok, ctx.rng) : types.easy[0];
+  // Not the same question about the same word twice in a session: another kind first, from the other
+  // difficulty if need be (typed kinds stay behind their level, see allowed()).
+  const fresh = (kinds) => kinds.filter((k) => !wasAsked(item, k, ctx));
+  const others = [...types.easy, ...types.hard].filter((k) => allowed(k, item, ctx) && !(difficulty === 'easy' && PRODUCTION_KINDS.has(kindKey(k))));
+  const choices = [fresh(ok), fresh(others), ok].find((l) => l.length);
+  return choices ? pick(choices, ctx.rng) : types.easy[0];
+}
+
+// The kinds of question already built for each item in this session.
+const kindKey = (kind) => (kind === 'recall-word' ? 'recall' : kind);
+const wasAsked = (item, kind, ctx) => !!ctx.asked?.get(item.id)?.has(kindKey(kind));
+function noteAsked(item, kind, ctx) {
+  if (!ctx.asked) return;
+  if (!ctx.asked.has(item.id)) ctx.asked.set(item.id, new Set());
+  ctx.asked.get(item.id).add(kindKey(kind));
 }
 
 // Items of the same type the learner knows (plus this session's), used as wrong answers.
@@ -184,8 +198,11 @@ function clozeDistractors(item, ctx) {
   return out;
 }
 
+// か and カ (or じ and ぢ, お and を) sound the same: never offered together when the question is the sound.
+const soundOf = (i) => (i.romaji || '').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '').replace(/^wo$/, 'o');
+
 // ctx.wrongCount: how many wrong answers to offer (3 normally; fewer in gentle kana lessons).
-function choiceOptions(item, answerKind, ctx) {
+function choiceOptions(item, answerKind, ctx, prompt = '') {
   const label = LABEL[answerKind];
   const seen = new Set([label(item)]);
   const wanted = ctx.wrongCount ?? (ctx.gentle && item.type === 'kana' ? 2 : 3);
@@ -194,6 +211,7 @@ function choiceOptions(item, answerKind, ctx) {
     const other = ITEMS.get(id);
     const l = label(other);
     if (!l || seen.has(l)) continue;
+    if (['audio', 'romaji'].includes(prompt) && soundOf(other) && soundOf(other) === soundOf(item)) continue;
     if (ctx.gentle && item.type === 'kana' && lookAlike(item.jp, other.jp)) continue;
     seen.add(l);
     options.push(id);
@@ -340,10 +358,11 @@ function toneExercise(item, ctx, base) {
 }
 
 function buildExercise(item, type, ctx) {
+  noteAsked(item, type, ctx);
   const base = { itemIds: [item.id], itemId: item.id, hint: ctx.romajiHint(item), kind: type };
   // Gentle kana questions (first time through a "Read it" lesson) have no countdown.
   const choice = (prompt, answerKind, instruction) => {
-    const chosen = choiceOptions(item, answerKind, ctx);
+    const chosen = choiceOptions(item, answerKind, ctx, prompt);
     const { options, fakes } = answerKind === 'jp' && L.latin ? withGenderFake(item, chosen, ctx) : { options: chosen };
     return { ...base, type: 'choice', prompt, answerKind, options, ...(fakes ? { fakes } : {}), instruction,
       untimed: !!(ctx.gentle && ['kana', 'fword'].includes(item.type)) };
@@ -437,30 +456,52 @@ function matchExercise(ids, ctx) {
   return { type: 'match', untimed: !!ctx.gentle, itemIds: pairs, pairs, right, hint: type === 'word' && pairs.some((id) => ctx.romajiHint(ITEMS.get(id))), instruction: t('Tap the matching pairs') };
 }
 
-// A question about a conversation: one of its `questions` when it has several (the first option is the answer).
-// The unit's dialogue heard least recently (never heard first), so a unit's dialogues take turns.
+// The dialogue heard least recently (never heard first), so a unit's dialogues take turns.
 export function nextDialogue(ids, state, rng) {
   const heard = state.heard || {};
   const oldest = Math.min(...ids.map((id) => heard[id] || 0));
   return pick(ids.filter((id) => (heard[id] || 0) === oldest), rng);
 }
 
+// The conversation for a lesson: one of the unit's own that was never heard, else the one heard longest ago
+// in this unit or any before it. None at all when every one of them was heard in the last three days.
+export const DIALOGUE_REST_MS = 3 * 24 * 60 * 60 * 1000;
+export function lessonDialogue(node, state, rng, now) {
+  const heard = state.heard || {};
+  const own = node.unit?.dialogueIds || [];
+  const unheard = own.filter((id) => !heard[id]);
+  if (unheard.length) return pick(unheard, rng);
+  const units = [...new Set(NODES.slice(0, node.index).map((n) => n.unit))];
+  const pool = [...new Set([...own, ...units.flatMap((u) => u.dialogueIds || [])])].filter((id) => now - (heard[id] || 0) >= DIALOGUE_REST_MS);
+  return pool.length ? nextDialogue(pool, state, rng) : null;
+}
+
+// A question about a conversation: one of its `questions` when it has several (the first option is the answer).
 function dialogueExercise(id, ctx, q = null) {
   const d = ITEMS.get(id);
   const { question, options } = q || (d.questions?.length ? pick(d.questions, ctx.rng) : d);
   return { type: 'dialogue', itemId: id, itemIds: [], options: shuffle(options, ctx.rng), answer: options[0], instruction: question };
 }
 
-// Spread exercises so the same item does not come up twice in a row when avoidable.
-function spread(list, rng) {
+// Orders the exercises: the same item stays at least two tasks apart, and the same kind of task does not come
+// three times in a row, as far as the list allows. Items with most questions left go first, so they do
+// not pile up at the end. `before`: what is played just ahead of this list.
+function spread(list, rng, before = []) {
   const rest = shuffle(list, rng);
-  const out = [];
+  const out = [...before];
+  const left = new Map();
+  rest.forEach((e) => left.set(e.itemId, (left.get(e.itemId) || 0) + 1));
   while (rest.length) {
-    const last = out[out.length - 1];
-    const i = rest.findIndex((e) => !last || e.itemId !== last.itemId);
-    out.push(rest.splice(i === -1 ? 0 : i, 1)[0]);
+    const [last, prev] = [out[out.length - 1], out[out.length - 2]];
+    const cost = (e) => (last?.itemId === e.itemId ? 100 : 0) + (prev?.itemId === e.itemId ? 30 : 0)
+      + (last?.kind === e.kind ? (prev?.kind === e.kind ? 20 : 3) : 0) - Math.min(left.get(e.itemId), 5);
+    let best = 0;
+    for (let i = 1; i < rest.length; i++) if (cost(rest[i]) < cost(rest[best])) best = i;
+    const [e] = rest.splice(best, 1);
+    left.set(e.itemId, left.get(e.itemId) - 1);
+    out.push(e);
   }
-  return out;
+  return out.slice(before.length);
 }
 
 export function context({ state, sessionIds, level, rng, canListen = true, canSpeak = false, advanced = false, readMode = false, now = Date.now() }) {
@@ -469,7 +510,7 @@ export function context({ state, sessionIds, level, rng, canListen = true, canSp
   const chars = knownChars(state, readMode ? sessionIds : []);
   const always = state.settings?.romaji === 'always';
   return {
-    rng, level, canListen, canSpeak, advanced, sessionIds, knownIds, chars, now, records: state.items,
+    rng, level, canListen, canSpeak, advanced, sessionIds, knownIds, chars, now, records: state.items, asked: new Map(),
     // Answered before (an item only introduced in this session does not count): typed tasks need it.
     known: (id) => !isNew(state, id),
     // Kana the learner has met, for tasks written in kana that are not tied to one word.
@@ -492,14 +533,20 @@ export function context({ state, sessionIds, level, rng, canListen = true, canSp
 }
 
 // Kanji only spotted in a "Did you know" card (peeks) are never taught on the path, so they stay in Practice.
-function pickReview(state, exclude, count, rng, now, { peeks = false } = {}) {
+// fill: the learner asked to practise, so recently answered items (longest ago first) make up the numbers.
+function pickReview(state, exclude, count, rng, now, { peeks = false, fill = false } = {}) {
   const learned = Object.keys(state.items).filter((id) => ITEMS.has(id) && !exclude.includes(id) && ITEMS.get(id).type !== 'dialogue'
     && (peeks || !ITEMS.get(id).peek));
   // Something answered in the last few hours and not due yet is left alone: fewer reviews beat asking
   // the previous lesson's words again right away.
   const rested = learned.filter((id) => !isRecent(state.items[id], now));
   const urgent = rested.sort(byUrgency(state.items, now)).slice(0, Math.max(count * 2, 6));
-  return shuffle(urgent, rng).slice(0, count);
+  const chosen = shuffle(urgent, rng).slice(0, count);
+  if (fill && chosen.length < count) {
+    const recent = learned.filter((id) => isRecent(state.items[id], now)).sort((a, b) => state.items[a].last - state.items[b].last);
+    chosen.push(...recent.slice(0, count - chosen.length));
+  }
+  return chosen;
 }
 
 const hasStrokes = (item) => (item.type === 'kana' || item.type === 'kanji' || item.type === 'radical') && STROKES[item.jp];
@@ -507,10 +554,13 @@ const hasStrokes = (item) => (item.type === 'kana' || item.type === 'kanji' || i
 // opts: level, rng, now, canListen, canSpeak
 // Recall without options: the meaning is shown and the learner types the word in romaji — producing
 // a word makes it stick better than picking it. Only words already met, and short enough to type.
-function recallExercises(ids, state, count, rng) {
+function recallExercises(ids, state, count, rng, ctx) {
   const words = [...new Set(ids)].map((id) => ITEMS.get(id))
-    .filter((it) => it?.type === 'word' && !isNew(state, it.id) && it.romaji.replace(/[^a-z]/g, '').length <= 14);
-  return shuffle(words, rng).slice(0, count).map((it) => ({ type: 'recall', itemId: it.id, itemIds: [it.id], kind: 'recall' }));
+    .filter((it) => it?.type === 'word' && !isNew(state, it.id) && it.romaji.replace(/[^a-z]/g, '').length <= 14 && !wasAsked(it, 'recall', ctx));
+  return shuffle(words, rng).slice(0, count).map((it) => {
+    noteAsked(it, 'recall', ctx);
+    return { type: 'recall', itemId: it.id, itemIds: [it.id], kind: 'recall' };
+  });
 }
 
 // ---- Production weighting ----
@@ -523,11 +573,13 @@ export const isProduction = (ex) => PRODUCTION_KINDS.has(ex.kind);
 export const isScored = (ex) => SCORED_TYPES.has(ex.type);
 
 // A production task for an item the learner has answered before, or null.
-function productionFor(item, ctx) {
+function productionFor(item, ctx, repeat) {
   const options = item.type === 'word' ? ['recall-word', 'spell', 'conjugation', ...(L.latin ? ['dictation'] : [])]
     : item.type === 'sentence' ? ['type-sentence', 'build-en2jp', 'conj-sentence', ...(L.latin ? ['cloze', 'type-translate'] : [])] : [];
   const ok = options.filter((o) => allowed(o, item, ctx) && !(o === 'dictation' && !ctx.canListen));
-  return ok.length ? buildExercise(item, pick(ok, ctx.rng), ctx) : null;
+  const fresh = ok.filter((o) => !wasAsked(item, o, ctx));
+  const from = fresh.length || !repeat ? fresh : ok;
+  return from.length ? buildExercise(item, pick(from, ctx.rng), ctx) : null;
 }
 
 // Japanese: once the characters of a word are well known, one task per lesson asks the learner to read it
@@ -543,13 +595,16 @@ function ensureReading(list, ctx, state) {
 function raiseProduction(list, ctx, share = PRODUCTION_SHARE) {
   const scored = () => list.filter(isScored).length;
   const produced = () => list.filter((e) => isScored(e) && isProduction(e)).length;
-  const swappable = shuffle(list.map((e, i) => i).filter((i) => isScored(list[i]) && !isProduction(list[i]) && list[i].itemId && list[i].kind !== 'read' && !list[i].retry), ctx.rng);
-  for (const i of swappable) {
-    if (produced() >= Math.ceil(share * scored())) break;
-    const item = ITEMS.get(list[i].itemId);
-    if (!item || !ctx.known(item.id)) continue;
-    const alt = productionFor(item, ctx);
-    if (alt) list[i] = alt;
+  // First tasks the word has not had in this session; the same one twice only if the share needs it.
+  for (const repeat of [false, true]) {
+    const swappable = shuffle(list.map((e, i) => i).filter((i) => isScored(list[i]) && !isProduction(list[i]) && list[i].itemId && list[i].kind !== 'read' && !list[i].retry), ctx.rng);
+    for (const i of swappable) {
+      if (produced() >= Math.ceil(share * scored())) return list;
+      const item = ITEMS.get(list[i].itemId);
+      if (!item || !ctx.known(item.id)) continue;
+      const alt = productionFor(item, ctx, repeat);
+      if (alt) list[i] = alt;
+    }
   }
   return list;
 }
@@ -628,6 +683,12 @@ export function generateLesson(node, state, opts = {}) {
 
   const match = matchExercise(shuffle([...targets, ...readWords, ...reviewIds], rng), ctx);
   let scored = head.filter((e) => e.type !== 'intro').length + rest.length + (match ? 1 : 0);
+  // Short lessons are filled up with older words that have rested, then with the lesson's own.
+  const older = scored < goal ? pickReview(state, ctx.sessionIds, goal - scored, rng, now) : [];
+  for (const id of older) {
+    rest.push(buildExercise(ITEMS.get(id), questionType(ITEMS.get(id), 'any', ctx), ctx));
+    scored += 1;
+  }
   let n = 0;
   while (scored < goal && n < 40) {
     const item = ITEMS.get(targets[n % targets.length]);
@@ -636,8 +697,14 @@ export function generateLesson(node, state, opts = {}) {
     n += 1;
   }
   // Recall without options, from the second level: type a word you have met (one, two in reviews).
-  if (level >= 1 && !readMode) rest.push(...recallExercises([...targets, ...reviewIds], state, isReview ? 2 : 1, rng));
-  const body = spread(rest, rng);
+  if (level >= 1 && !readMode) rest.push(...recallExercises([...targets, ...reviewIds], state, isReview ? 2 : 1, rng, ctx));
+  if (LANG === 'ja' && level >= 1 && !readMode) ensureReading(rest, ctx, state);
+  if ((level >= 2 || isReview) && !readMode) {
+    const all = raiseProduction([...head, ...rest], ctx);
+    head.splice(0, head.length, ...all.slice(0, head.length));
+    rest.splice(0, rest.length, ...all.slice(head.length));
+  }
+  const body = spread(rest, rng, head.slice(-2));
   if (match) body.splice(Math.max(1, Math.floor(body.length * 0.6)), 0, match);
 
   // A grammar card goes right before the first sentence exercise (always the first time).
@@ -646,12 +713,9 @@ export function generateLesson(node, state, opts = {}) {
     body.splice(at === -1 ? 0 : at, 0, { type: 'grammar', grammarId: node.grammar, itemIds: [], kind: 'grammar' });
   }
   // From the second level on, units with conversations add one to listen to.
-  const dialogues = node.unit?.dialogueIds || [];
-  if (dialogues.length && level >= 1 && ctx.canListen) body.splice(Math.floor(body.length * 0.8), 0, dialogueExercise(nextDialogue(dialogues, state, rng), ctx));
-  const exercises = [...head, ...body];
-  if (LANG === 'ja' && level >= 1 && !readMode) ensureReading(exercises, ctx, state);
-  if ((level >= 2 || isReview) && !readMode) raiseProduction(exercises, ctx);
-  return { exercises, itemIds: ctx.sessionIds };
+  const dialogue = level >= 1 && ctx.canListen ? lessonDialogue(node, state, rng, now) : null;
+  if (dialogue) body.splice(Math.floor(body.length * 0.8), 0, dialogueExercise(dialogue, ctx));
+  return { exercises: [...head, ...body], itemIds: ctx.sessionIds };
 }
 
 // Story node: listen to each conversation and answer a question about it.
@@ -691,7 +755,7 @@ export function kanaPracticeIds(state, now, script = 'hiragana', count = 8) {
 
 // A practice session made from the learner's weakest and most overdue items.
 export function generatePractice(state, { rng = makeRng(), now = Date.now(), itemIds = null, size = 10, canListen = true, canSpeak = false, gentle = false } = {}) {
-  const ids = itemIds || pickReview(state, [], 8, rng, now, { peeks: true });
+  const ids = itemIds || pickReview(state, [], 8, rng, now, { peeks: true, fill: true });
   if (!ids.length) return { exercises: [], itemIds: [] };
   const ctx = context({ state, sessionIds: ids, level: gentle ? 0 : 3, rng, canListen, canSpeak, advanced: !gentle, now });
   ctx.gentle = gentle;
@@ -703,7 +767,7 @@ export function generatePractice(state, { rng = makeRng(), now = Date.now(), ite
     list.push(buildExercise(item, questionType(item, 'hard', ctx), ctx));
     n += 1;
   }
-  if (!gentle) list.push(...recallExercises(ids, state, 1, rng));
+  if (!gentle) list.push(...recallExercises(ids, state, 1, rng, ctx));
   if (!gentle && !itemIds && CONJUGATIONS.length) {
     // One verb-form task per mixed session, about a verb the learner has met.
     const known = shuffle([...conjugationLinks().keys()].filter((id) => ctx.known(id)), rng);

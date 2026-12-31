@@ -44,6 +44,7 @@ export const tidbitKinds = (kinds) => kinds.filter((k) => KINDS[k].list.length);
 // theme: { facts: [categories], phrases: [categories] } keeps breaks on the current unit's topic.
 export function nextTidbit(state, rng = Math.random, kinds = ['fact', 'phrase', 'kanji', 'pron'], theme = {}) {
   const weights = KIND_WEIGHTS.filter(([k]) => tidbitKinds(kinds).includes(k));
+  const pick = (l) => l[Math.floor(rng() * l.length)];
   const total = weights.reduce((a, [, w]) => a + w, 0);
   let r = rng() * total;
   const kind = (weights.find(([, w]) => (r -= w) < 0) || weights[0])[0];
@@ -53,10 +54,12 @@ export function nextTidbit(state, rng = Math.random, kinds = ['fact', 'phrase', 
   const cats = kind === 'fact' ? theme.facts : kind === 'phrase' ? theme.phrases : null;
   const themed = cats?.length ? all.filter((x) => cats.includes(x.category)) : [];
   const list = themed.length ? themed : all;
-  const fresh = list.filter((x) => !seen.has(x.id));
-  const pool = fresh.length ? fresh : list;
-  const item = pool[Math.floor(rng() * pool.length)];
-  if (!seen.has(item.id)) state.seen[kind] = [...state.seen[kind], item.id];
+  // Something new on the theme, else anything new, else one of those shown longest ago (the seen list is in order).
+  const fresh = [list, all].map((l) => l.filter((x) => !seen.has(x.id))).find((l) => l.length);
+  const oldest = new Set(state.seen[kind].slice(0, Math.ceil(state.seen[kind].length / 2)));
+  const pool = fresh || all.filter((x) => oldest.has(x.id));
+  const item = pick(pool.length ? pool : all);
+  state.seen[kind] = [...state.seen[kind].filter((id) => id !== item.id), item.id];
   // A spotted kanji joins practice, where it comes back as a question with its tip as a clue.
   if (kind === 'kanji' && !state.items[`xk-${item.id}`]) state.items[`xk-${item.id}`] = { box: 0, seen: 0, right: 0, wrong: 0, last: 0, due: 0 };
   return { kind, item };
